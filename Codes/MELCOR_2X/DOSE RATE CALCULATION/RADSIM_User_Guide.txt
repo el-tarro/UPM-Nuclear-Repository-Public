@@ -1,0 +1,146 @@
+# Introduction
+
+**RADSIM** is a Python-based program designed to post-process simulation results from **MELCOR** and estimate **gamma radiation doses** within the defined **control volumes (CVs)** of a plant model. Its primary purpose is to process radionuclide inventory data from MELCOR and compute the corresponding gamma radiation doses in each control volume, providing a consistent and automated tool for radiological assessment during severe accident simulations. This information can be particularly useful for evaluating instrumentation survivability, equipment qualification, and radiological conditions within plant areas during and after severe accidents.
+
+## Motivation and Context
+
+**MELCOR** is an integrated thermal-hydraulic code developed by **Sandia National Laboratories (SNL)** to simulate severe accidents in nuclear power plants. It provides a comprehensive platform for modeling the progression of physical and chemical phenomena, including core degradation, fission product release, and transport. Within MELCOR, the **Radionuclide (RN)** package is responsible for simulating the behavior and transport of radioactive materials throughout the plant.
+
+To simplify the numerical treatment, MELCOR groups isotopes with similar physicochemical and transport properties into predefined **classes of radionuclides**. For each of these classes, the RN package tracks the total mass present in each control volume (CV) as the accident evolves.
+
+**RADSIM** uses the radionuclide mass data reported by the RN package for each control volume as input for its radiological calculations. Based on these data, it estimates the **gamma emission rate**, **dose rate**, and **accumulated dose** in every control volume. In this way, RADSIM complements MELCOR by extending its results toward radiological evaluation, providing detailed information to support severe accident management decisions and detailed dose assessment studies.
+
+# Functioning
+
+In this section, the steps required to ensure proper operation of the code are described. It details the actions the user must perform both in **MELCOR** and in **RADSIM** to guarantee that the necessary data are correctly generated, transferred, and processed for accurate dose calculations.
+
+## MELCOR Variable Definition
+
+Before running the simulation and performing post-processing with **RADSIM**, it is essential to correctly define the variables in the **MELCOR** model. First, the **Radionuclide (RN)** package must be activated. Within this package, the initial mass of each radionuclide class to be considered must be defined.
+
+There are two main ways to specify the radionuclide inventory:
+
+1. By explicitly defining the mass of each class in individual **COR** cells (fuel, cavity, and cladding) within the **RN** package.
+2. By defining the total mass of all radionuclide classes in each **COR** cell and specifying the reactor type and fuel cycle stage in the **COR** package, which allows MELCOR to automatically assign the initial class inventories.
+
+In **RADSIM**, the calculation focuses on the nine most relevant radionuclide classes contributing to the total gamma dose:
+
+* **Class 1:** Noble Gases
+* **Class 2:** Alkali Metals
+* **Class 3:** Alkaline Earth Metals
+* **Class 4:** Halogens
+* **Class 5:** Chalcogens
+* **Class 6:** Platinum Group Elements (Platinoids)
+* **Class 7:** Transition Metals
+* **Class 8:** Tetravalent Elements
+* **Class 9:** Trivalent Elements
+
+### Additional Configuration in MELCOR
+
+In the **DCH (Decay Heat)** package, the user must activate all the radionuclide classes in the **RN classes** section to ensure their contribution to the decay heat calculation. Although not all classes are equally relevant for dose estimation, disabling any of them could lead to inconsistencies or errors during the simulation.
+
+### Definition of Database Variables in Control Systems
+
+The user must also create the necessary **Database Variables** within the **Control Systems** package. In the *Nucleide Variables* subsection, it is necessary to define functions that record the mass of each radionuclide class over time for a given control volume. The appropriate function is:
+
+**RN1-CVCLT(VOLUME, CLASS, TOT)**
+
+Nine functions must be defined for each control volume in which the dose will be calculated, one for each of the nine classes considered. These should be defined following the same order listed previously, using the same abbreviations that appear in MELCOR:
+
+1. Class 1: Noble Gases (**XE**)
+2. Class 2: Alkali Metals (**CS**)
+3. Class 3: Alkaline Earth Metals (**BA**)
+4. Class 4: Halogens (**I2**)
+5. Class 5: Chalcogens (**TE**)
+6. Class 6: Platinum Group Elements (**RU**)
+7. Class 7: Transition Metals (**MO**)
+8. Class 8: Tetravalent Elements (**CE**)
+9. Class 9: Trivalent Elements (**LA**)
+
+The total number of functions defined in this manner must therefore be a multiple of 9, corresponding to the nine radionuclide classes.
+
+### Creation of Control Functions
+
+Due to the length of the function names, it has been observed that in some simulations these names may be truncated in the **MC_Step.ptf** output file, which contains the main time-dependent simulation results used by RADSIM. To avoid this issue and standardize data extraction, the user should create an equal number of **Control Functions** corresponding to the previously defined *Nucleide Variables*. Each Control Function must use the **EQUALS** operator and be linked to its associated *Nucleide Variable*, maintaining the same order as before. These Control Functions will store the same data but with standardized names, allowing RADSIM to automatically import and process them correctly.
+
+## Code Overview — What you need to do
+
+This section describes what the user must prepare and configure so that RADSIM runs correctly with MELCOR outputs, without walking through the code cell by cell.
+
+**Install `pypost` in the correct environment**
+Ensure the `pypost` library is installed in the same Python environment where you will execute RADSIM. If `pypost` is provided as a local package, place it in your environment’s `site-packages` or add its path to `PYTHONPATH`. A plain `pip install` from a random shell may target a different environment; verify that the interpreter used to run RADSIM can import `pypost` successfully.
+
+**Place the MELCOR results file alongside RADSIM**
+RADSIM reads the time histories from `MC_Step.ptf`. Keep this file in the **same directory** as the RADSIM program so it can be opened directly. If multiple `MC_Step_XX.ptf` variants exist, choose the one that corresponds to the scenario you intend to post‑process.
+
+**Define the control volumes (cv_list) in the same order as the Control Functions**
+Specify in `cv_list` the MELCOR CV numbers (CVH) where you want to evaluate dose. The sequence in `cv_list` must mirror the sequence used when creating the Control Functions (CFVALU) that copy the *Nucleide Variables* (RN1‑CVCLT). For example, if the first nine Control Functions correspond to the wetwell CV, the first entry of `cv_list` must be that wetwell CV number in the model. This one‑to‑one ordering is essential for RADSIM to map the masses of the nine RN classes to the correct CV.
+
+**Set start_number and end_number for CFVALU**
+Choose `start_number` and `end_number` so they span exactly and only the Control Functions that hold the masses of the nine RN classes for all selected CVs. They must be consecutive, and the total count `(end_number − start_number + 1)` must be a multiple of nine. For instance, defining 63 functions covers seven CVs (7 × 9 classes). Keeping this range clean avoids off‑by‑one mistakes when grouping functions into per‑CV batches.
+
+**Time base used by RADSIM**
+RADSIM adopts the simulation time grid contained in the MELCOR outputs. It reads a reference time series from one of the CV variables and uses that same time base for all subsequent calculations, ensuring consistency across CVs and classes.
+
+**Control volume sizes**
+For every CV listed in `cv_list`, RADSIM imports the liquid and gas phase volumes (`CVH‑VOLLIQ_<CV>` and `CVH‑VOLVAP_<CV>`). These are aligned in time if necessary and summed to obtain the total CV volume. The program then computes a representative value (converted to cm³) for use in dose computations. This approach keeps the normalization consistent even when the pool/atmosphere partition changes during the transient.
+
+**Consistency checks and mapping**
+RADSIM constructs a mapping between its internal CV indices and the MELCOR CVH identifiers, echoing both the index→CVH map and the calculated volumes in the model. Review these messages at startup to confirm that: the CFVALU range is correct, the total number of functions is divisible by nine, and the order of `cv_list` matches the Control Functions sequence. Catching mismatches here prevents mis‑assignment of class masses to CVs later in the workflow.
+
+### Modules: *Proportions*, *Masses*, and *Activities*
+
+RADSIM is structured into three main computational modules: **proportions**, **masses**, and **activities**. To ensure correct operation of these modules, two key elements are required.
+
+**Installation of the `radioactivedecay` library**
+The first requirement is to install the Python library **`radioactivedecay`**, which provides a comprehensive framework for performing radioactive decay calculations. This library is capable of evaluating complete decay chains for all isotopes considered, computing their time-dependent activities and the buildup of daughter products. Once the initial mass of a given isotope is known, `radioactivedecay` automatically calculates its decay evolution, the resulting isotopic composition, and the corresponding activity of each nuclide throughout the simulation period.
+
+**Definition of initial isotopic proportions**
+The second requirement is to define the initial isotopic proportions within each MELCOR radionuclide class. For RADSIM, these proportions were derived from the **thermal fission yields of U-235** included in the **JEFF-3.3** nuclear data library. All isotopes with a fission yield higher than 0.08% (approximately 200 isotopes) were considered. Each isotope was assigned to its corresponding class, and its initial proportion within that class was defined as the isotope’s fission yield divided by the sum of the yields of all isotopes belonging to that class. The resulting data were compiled in a JSON file named **`class_inventories.json`**, which must be located in the **same directory as the RADSIM program** at runtime.
+
+**Role of each module**
+
+* The **proportions** module computes the time evolution of the isotopic composition for each class using the initial yields from the JSON file and the decay equations provided by `radioactivedecay`.
+* The **masses** module multiplies the total class mass (imported from MELCOR Control Functions) by the corresponding isotopic proportions at each time step, producing the individual isotope masses in each control volume.
+* Finally, the **activities** module again employs `radioactivedecay` to convert the computed masses into activities, automatically applying decay constants and daughter buildup relationships for all isotopes in the chain.
+
+### Gamma Energy and Dose Rate Calculations
+
+The next computational stage in **RADSIM** involves estimating the **gamma emission energy** of each isotope and computing the corresponding **dose rates** under different geometrical hypotheses.
+
+**Gamma and Beta Energy Data**
+RADSIM imports the mean gamma and beta emission energies for every isotope from an external JSON file named **`energies_data.json`**, which also uses data derived from the **JEFF-3.3** nuclear data library. This file contains detailed information for all isotopes considered in the previous modules. During execution, RADSIM extracts the gamma emission data for each isotope and adds the energy contribution from **Bremsstrahlung photons** produced by the deceleration of beta particles in air.
+
+As with other input files, **`energies_data.json` must be located in the same directory** where the RADSIM program is stored and executed, to ensure correct data access during runtime.
+
+**Dose Rate Calculation Models**
+RADSIM includes four predefined geometric and shielding hypotheses for calculating dose rates. Each represents a different physical scenario for the spatial distribution of radioactive material and operates automatically unless the user chooses to modify certain parameters.
+
+* **Spherical Source Hypothesis**
+  The isotopic mass is assumed to be homogeneously distributed within a sphere, and the dose rate is calculated at the center of that sphere. This configuration is considered the most realistic, since the sphere’s volume corresponds to the actual size of the control volume (CV) in the MELCOR model or the equivalent plant location.
+  This hypothesis runs automatically, and no user input is required.
+
+* **Circular Source Hypothesis**
+  Here, the isotopic mass is distributed uniformly over a circular base, and the dose rate is calculated at a specified height above its center. Although the calculation runs automatically, the user can modify the **base radius** (`r_base`) and **height above the base** (`h_base`) to adapt the geometry to specific conditions.
+
+* **Point Source Hypothesis**
+  This model assumes that the entire isotopic mass is concentrated at a single point. The user can change the distance at which the dose is evaluated by adjusting the **h_point** parameter. This hypothesis also operates automatically by default.
+
+* **Circular Source with Shielding (Conservative Shield Hypothesis)**
+  This approach introduces the effect of a **shielding layer** made of a selected polymeric material, simulating a scenario such as isotopic deposition on a cable surface. In this model, the radioactive material is assumed to be distributed uniformly over the lateral surface of a cylinder, and the **circular source** geometry is corrected to include the shielding effect.
+  The user may define the **cylinder radius** (`cylinder_radius`) and **cylinder height** (`cylinder_height`), from which RADSIM computes the equivalent lateral area. The **mass absorption** and **attenuation coefficients** for the polymer are already predefined, but the user can set the **shield thickness** (`shield_thickness`) parameter to simulate different levels of protection.
+
+### Results
+
+Once the simulation and post-processing are completed, **RADSIM** automatically generates several folders containing the calculated results. Each folder is named following the structure **`output_batch_x`**, where *x* represents a sequential number corresponding to the order of the control volumes defined in **`cv_list`** and the **Control Functions**, starting from one. Each batch therefore corresponds to one control volume of the MELCOR model.
+
+Inside every **output_batch_x** folder, the user will find all the results related to that specific control volume, including:
+
+* The **mass** evolution for each isotope within its class.
+* The **activity** of each isotope and class over time.
+* The **dose rates** obtained for each geometric hypothesis (spherical, circular, point, and circular with shielding).
+* The **accumulated dose** for each hypothesis, combining the contribution from all radionuclide classes.
+
+These results are presented both as **graphs** for quick visualization and as **CSV files**, allowing the user to perform additional analyses or customize the presentation of the data (for example, by editing tables or producing comparative plots).
+
+In addition, the code is structured in **independent execution cells**, so each computational block can operate autonomously. If the user has already run RADSIM for a given MELCOR simulation, the program can automatically **import the previously generated CSV files** instead of recalculating them. This means that when changes are made only to specific inputs or dose hypotheses, the user can re-run only the affected cells, significantly reducing computation time and improving workflow efficiency.
