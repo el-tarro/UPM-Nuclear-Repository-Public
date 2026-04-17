@@ -1,8 +1,8 @@
 ☢️☢️ UPM-Nuclear-Repository ☢️☢️
 
-This repository is the common space to store, document, and review scripts developed within the framework of UPM projects related to nuclear engineering and thermal-hydraulics.
+This public repository is the common space to store, document, and review scripts developed within the framework of UPM projects related to nuclear engineering and thermal-hydraulics.
 
-Its objective is to ensure the reproducibility, traceability, and technical quality of the shared code.
+Its objective is to ensure the reproducibility, traceability, and technical quality of the shared code, and promote open-source practices.
 
 Repository Rules
 1. Repository Structure
